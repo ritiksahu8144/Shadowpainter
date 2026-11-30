@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Levels · Shadow Painter</title>
+<style>
+:root{--bg:#0d0b12;--ink:#f3e9d2;--dim:#9a917f;--gold:#f5c76a;--card:#201a2b;color-scheme:dark}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d0b12;--ink:#f3e9d2}}
+:root[data-theme="dark"]{--bg:#0d0b12;--ink:#f3e9d2}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font-family:Georgia,serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+h1{font-size:2.6rem;margin:0;color:var(--gold);letter-spacing:.04em;text-shadow:0 0 24px rgba(245,199,106,.5)}
+p{margin:0;color:var(--dim)}
+.scr{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(13,11,18,.88);opacity:0;visibility:hidden;transition:opacity .4s,visibility .4s;text-align:center;padding:20px}
+.scr.on{opacity:1;visibility:visible}
+button{font:inherit;color:var(--ink);background:var(--card);border:1px solid rgba(245,199,106,.35);border-radius:12px;padding:12px 22px;cursor:pointer;transition:transform .15s,box-shadow .15s}
+button:hover{box-shadow:0 0 16px rgba(245,199,106,.3)}button:active{transform:scale(.95)}
+button.pri{background:var(--gold);color:#241a08;border-color:var(--gold);font-weight:bold}
+#grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;width:min(92vw,380px)}
+#grid button{padding:12px 0;font-size:1.1rem}#grid button small{display:block;color:var(--gold);font-size:.7rem;min-height:1em}
+#grid button:disabled{opacity:.35;cursor:default}
+#hud{position:absolute;inset:0;display:none;pointer-events:none}#hud.on{display:block}
+#hud button,#hud input{pointer-events:auto}
+.bar{position:absolute;top:0;left:0;right:0;display:flex;align-items:center;gap:10px;padding:calc(env(safe-area-inset-top,0px) + 10px) 12px 0}
+.bar button{padding:8px 14px}#ttl{flex:1;text-align:center;color:var(--gold)}
+#mt{min-width:3.2em;text-align:right;font-variant-numeric:tabular-nums}
+#mb{position:absolute;top:calc(env(safe-area-inset-top,0px) + 52px);left:12px;right:12px;height:6px;border-radius:3px;background:rgba(255,255,255,.1)}
+#mi{display:block;height:100%;width:0;border-radius:3px;background:var(--gold);transition:width .2s}
+#mb b{position:absolute;left:90%;top:-3px;height:12px;width:2px;background:var(--ink);opacity:.6}
+#cap{position:absolute;top:calc(env(safe-area-inset-top,0px) + 68px);left:0;right:0;text-align:center;color:var(--ink);font-style:italic;padding:0 20px;opacity:0;transition:opacity .4s;text-shadow:0 1px 6px #000}
+.bot{position:absolute;bottom:0;left:0;right:0;display:flex;flex-direction:column;align-items:center;gap:10px;padding:0 12px calc(env(safe-area-inset-bottom,0px) + 14px)}
+.bot label{color:var(--dim);font-size:.9rem;display:flex;gap:10px;align-items:center}
+.bot input{width:min(56vw,240px);accent-color:var(--gold)}
+.row{display:flex;gap:10px}
+#stars{font-size:2.6rem;color:var(--gold);letter-spacing:.2em;text-shadow:0 0 20px rgba(245,199,106,.6)}
+#pol{max-width:520px;max-height:62vh;overflow-y:auto;touch-action:pan-y;text-align:left;font-size:.92rem;line-height:1.55;color:var(--dim);padding:0 8px}#pol h3{color:var(--gold);margin:14px 0 4px;font-size:1rem}#pol a{color:var(--gold)}
+</style></head><body>
+<div class="scr on"><h1 style="font-size:1.8rem">Choose a level</h1><div id="grid"></div>
+<div class="row"><button id="pv">‹</button><span id="pg" style="align-self:center;min-width:6em"></span><button id="nx">›</button></div>
+<div class="row"><input id="jp" type="number" min="1" max="10000" placeholder="Level #" style="width:6em;background:var(--card);color:var(--ink);border:1px solid rgba(245,199,106,.35);border-radius:10px;padding:10px;font:inherit"><button id="jg">Go</button></div>
+<button onclick="go('index.html')">Menu</button></div>
+<script>
+'use strict';
+const $=s=>document.querySelector(s), TAU=Math.PI*2;
+/* ---------- Save ---------- */
+let SV={st:{},snd:1,mus:1,hint:1,seen:0,daily:''};
+try{Object.assign(SV,JSON.parse(localStorage.getItem('shadowpainter')||'{}'))}catch(e){}
+if(Array.isArray(SV.stars)){SV.stars.forEach((v,i)=>{if(v)SV.st[i]=v});delete SV.stars}
+const save=()=>{try{localStorage.setItem('shadowpainter',JSON.stringify(SV))}catch(e){}};
+
+/* ---------- Audio (Web Audio only) ---------- */
+const Snd={c:null,m:null,
+ init(){if(this.c){this.c.resume();return}try{this.c=new(window.AudioContext||window.webkitAudioContext)();this.m=this.c.createGain();this.m.connect(this.c.destination);
+  const o=this.c.createOscillator(),gn=this.c.createGain();o.frequency.value=55;gn.gain.value=.02;o.connect(gn).connect(this.m);o.start();this.set();Mus.start()}catch(e){this.c=null}},
+ set(){if(this.m)this.m.gain.value=SV.snd?1:0},
+ tone(f,d,v=.06,at=0){if(!this.c||!SV.snd)return;const t=this.c.currentTime+at,o=this.c.createOscillator(),gn=this.c.createGain();o.frequency.value=f;
+  gn.gain.setValueAtTime(0,t);gn.gain.linearRampToValueAtTime(v,t+.01);gn.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(gn).connect(this.m);o.start(t);o.stop(t+d+.05)},
+ click(f=420){this.tone(f,.1,.04)},
+ chime(){[523,659,784,1047].forEach((f,i)=>this.tone(f,1,.07,i*.13))}
+};
+
+/* ---------- Generative ambient music (Am - F - C - G, pads + soft arpeggio + echo) ---------- */
+const CH=[[220,261.6,329.6],[174.6,220,261.6],[196,261.6,329.6],[196,246.9,293.7]],BS=[110,87.3,130.8,98];
+const Mus={on:0,st:0,next:0,id:0,bus:null,
+ start(){if(!Snd.c||this.on||!SV.mus)return;const c=Snd.c;this.on=1;this.bus=c.createGain();this.bus.gain.value=.55;
+  const dl=c.createDelay(1),fb=c.createGain();dl.delayTime.value=.45;fb.gain.value=.38;dl.connect(fb);fb.connect(dl);this.bus.connect(dl);dl.connect(Snd.m);this.bus.connect(Snd.m);
+  this.next=c.currentTime+.1;this.id=setInterval(()=>this.sched(),120)},
+ stop(){clearInterval(this.id);this.on=0;if(this.bus){this.bus.disconnect();this.bus=null}},
+ note(f,t,d,v,ty){const c=Snd.c,o=c.createOscillator(),g=c.createGain();o.type=ty;o.frequency.value=f;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+Math.min(.8,d*.25));g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g);g.connect(this.bus);o.start(t);o.stop(t+d+.1)},
+ sched(){const c=Snd.c;if(!c||!this.bus)return;while(this.next<c.currentTime+.6){const t=this.next,s=this.st++,bar=Math.floor(s/8),ch=CH[bar%4];
+  if(s%8===0){ch.forEach(f=>this.note(f,t,4,.045,'triangle'));this.note(BS[bar%4],t,3.6,.09,'sine')}
+  if(Math.random()<.75){const p=[...ch.map(f=>f*2),...ch.map(f=>f*4)];this.note(p[Math.floor(Math.random()*p.length)],t,1.4,.05,'sine')}
+  this.next+=.4}}};
+
+const go=u=>{location.href=u};
+addEventListener('pointerdown',()=>Snd.init(),{once:true});
+const TOTAL=10000;
+const firstOpen=()=>{let i=0;while(i<TOTAL-1&&SV.st[i])i++;return i};
+
+const PP=16,PAGES=Math.ceil(TOTAL/PP);let pg=Math.max(0,Math.min(PAGES-1,parseInt(new URLSearchParams(location.search).get('p'))||0));
+function build(p){pg=Math.max(0,Math.min(PAGES-1,p));const gr=$('#grid');gr.innerHTML='';
+ for(let i=pg*PP;i<Math.min(TOTAL,pg*PP+PP);i++){const b=document.createElement('button'),lock=i>0&&!SV.st[i-1],s=SV.st[i]||0;
+  b.disabled=lock;b.innerHTML=(lock?'🔒':i+1)+'<small>'+(lock?'':'★'.repeat(s)+'☆'.repeat(3-s))+'</small>';b.onclick=()=>go('game.html?l='+i);gr.appendChild(b)}
+ $('#pg').textContent=(pg+1)+' / '+PAGES}
+$('#pv').onclick=()=>build(pg-1);$('#nx').onclick=()=>build(pg+1);$('#jg').onclick=()=>build(Math.floor(((+$('#jp').value||1)-1)/PP));
+build(pg);
+</script></body></html>
